@@ -1,0 +1,6 @@
+auto = false
+layout = "master"
+gap = 8
+margin = 12
+master_percent = 55
+exclude_classes = ["ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS"]
