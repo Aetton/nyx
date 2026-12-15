@@ -72,9 +72,149 @@ class Panel final : public QWidget {
         return TRUE;
     }
 
+    QMap<QString,QPushButton*> widgets;
+    const QStringList defaults{"start","tasks","space","memory","sound","clock"};
+    QStringList order;
+
+    void arrange(QStringList keys) {
+        auto check=keys, expected=defaults;
+        check.sort();
+        expected.sort();
+        order=(check==expected ? keys : defaults);
+        auto row=static_cast<QHBoxLayout*>(layout());
+        while (auto item=row->takeAt(0)) delete item;
+        for (const auto &key:order) {
+            if (key=="space") row->addStretch();
+            else row->addWidget(widgets.value(key));
+        }
+        row->addWidget(widgets.value("edit"));
+    }
+
+    void editor() {
+        QDialog dlg(this);
+        dlg.setWindowTitle("Blackwall — Редактор панели");
+        dlg.resize(390,430);
+        auto box=new QVBoxLayout(&dlg);
+        box->addWidget(new QLabel("Порядок слева направо"));
+        auto hint=new QLabel("Перетащи виджет выше или ниже разделителя, чтобы сменить край панели. Галочка управляет видимостью.");
+        hint->setWordWrap(true);
+        box->addWidget(hint);
+        auto list=new QListWidget;
+        list->setDragDropMode(QAbstractItemView::InternalMove);
+        list->setDefaultDropAction(Qt::MoveAction);
+        box->addWidget(list);
+        const QMap<QString,QString> labels{{"start","Меню NYX"},{"tasks","Окна"},
+            {"space","↔    Свободное место"},{"memory","Оперативная память"},
+            {"sound","Звук"},{"clock","Часы и календарь"}};
+        auto populate=[&](QStringList keys,bool reset){
+            QSignalBlocker blocker(list);
+            list->clear();
+            for (const auto &key:keys) {
+                auto item=new QListWidgetItem("⠿    "+labels.value(key),list);
+                item->setData(Qt::UserRole,key);
+                item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
+                if (key=="space") item->setForeground(QColor("#c6a5ff"));
+                else item->setCheckState(reset || !widgets.value(key)->isHidden() ? Qt::Checked : Qt::Unchecked);
+            }
+        };
+        auto original=order;
+        QMap<QString,bool> visible;
+        for (auto k:widgets.keys()) visible[k]=!widgets[k]->isHidden();
+        populate(order,false);
+        auto preview=[&]{
+            QStringList keys;
+            for (int i=0;i<list->count();++i) {
+                auto item=list->item(i);
+                auto key=item->data(Qt::UserRole).toString();
+                keys<<key;
+                if (key!="space") widgets[key]->setVisible(item->checkState()==Qt::Checked);
+            }
+            arrange(keys);
+        };
+        connect(list->model(),&QAbstractItemModel::rowsMoved,&dlg,preview);
+        connect(list,&QListWidget::itemChanged,&dlg,preview);
+        auto buttons=new QDialogButtonBox;
+        auto reset=buttons->addButton("Сбросить",QDialogButtonBox::ResetRole);
+        buttons->addButton("Отмена",QDialogButtonBox::RejectRole);
+        buttons->addButton("Сохранить",QDialogButtonBox::AcceptRole);
+        box->addWidget(buttons);
+        connect(reset,&QPushButton::clicked,&dlg,[&]{populate(defaults,true);preview();});
+        connect(buttons,&QDialogButtonBox::accepted,&dlg,&QDialog::accept);
+        connect(buttons,&QDialogButtonBox::rejected,&dlg,&QDialog::reject);
+        dlg.move(mapToGlobal(QPoint(qMax(0,width()-400),height()+6)));
+        if (dlg.exec()==QDialog::Accepted) {
+            preview();
+            prefs.setValue("order",order);
+            for (auto k:widgets.keys()) prefs.setValue(k,!widgets[k]->isHidden());
+        } else {
+            arrange(original);
+            for (auto k:widgets.keys()) widgets[k]->setVisible(visible[k]);
+        }
+    }
+
+    static void filterApps(QListWidget *list,QString query) {
+        QListWidgetItem *first=nullptr;
+        for (int i=0;i<list->count();++i) {
+            auto item=list->item(i);
+            bool match=item->text().contains(query.trimmed(),Qt::CaseInsensitive);
+            item->setHidden(!match);
+            if (match && !first) first=item;
+        }
+        list->setCurrentItem(first);
+    }
+
+    void launcher(QPushButton *anchor) {
+        QDialog dlg(this,Qt::Popup);
+        dlg.resize(qMin(width(),430),qMin(510,screen()->availableGeometry().height()));
+        auto box=new QVBoxLayout(&dlg);
+        box->addWidget(new QLabel("◆   NYX     /     Приложения"));
+        auto search=new QLineEdit;
+        search->setPlaceholderText("Поиск по меню «Пуск»");
+        search->setClearButtonEnabled(true);
+        box->addWidget(search);
+        auto apps=new QListWidget;
+        box->addWidget(apps);
+        auto add=[&](QString name,QString path){
+            auto item=new QListWidgetItem(name,apps);
+            item->setData(Qt::UserRole,path);
+            item->setToolTip(path);
+        };
+        add("Проводник","explorer.exe");
+        add("Терминал","wt.exe");
+        add("Параметры Windows","ms-settings:");
+        for (auto root:QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation)) {
+            QDirIterator it(root,QStringList{"*.lnk"},QDir::Files,QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                auto path=it.next();
+                add(QFileInfo(path).completeBaseName(),QDir::toNativeSeparators(path));
+            }
+        }
+        apps->sortItems();
+        filterApps(apps,{});
+        connect(search,&QLineEdit::textChanged,&dlg,[apps](QString q){filterApps(apps,q);});
+        auto run=[&](QListWidgetItem *item){
+            if (!dlg.isVisible() || !item || item->isHidden()) return;
+            QString path=item->data(Qt::UserRole).toString();
+            dlg.accept();
+            if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",path.toStdWString().c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                QMessageBox::warning(this,"NYX","Не удалось запустить "+item->text());
+        };
+        connect(apps,&QListWidget::itemClicked,&dlg,run);
+        connect(apps,&QListWidget::itemActivated,&dlg,[&](QListWidgetItem *i){if(dlg.isVisible()) run(i);});
+        connect(search,&QLineEdit::returnPressed,&dlg,[&]{run(apps->currentItem());});
+        auto all=new QPushButton("Все приложения Windows   ↗");
+        all->setAutoDefault(false);
+        box->addWidget(all);
+        connect(all,&QPushButton::clicked,&dlg,[&]{dlg.accept();launch(L"shell:AppsFolder");});
+        dlg.move(mapToGlobal(QPoint(qBound(0,anchor->x(),width()-dlg.width()),height()+4)));
+        search->setFocus();
+        dlg.exec();
+    }
+
     void settings(QPoint pos) {
         QMenu menu;
         menu.addSection("BLACKWALL   /   Панель");
+        auto customize=menu.addAction("Редактировать панель…");
         auto heights = menu.addMenu("Высота");
         for (int h : {34,40,48,56}) {
             auto a = heights->addAction(QString::number(h)+" px");
@@ -96,7 +236,7 @@ class Panel final : public QWidget {
         toggle("Часы","clock",clock);
         menu.addSeparator();
         menu.addAction("Закрыть NYX",qApp,&QCoreApplication::quit);
-        menu.exec(pos);
+        if (menu.exec(pos)==customize) editor();
     }
 
     void updateStats() {
@@ -115,22 +255,14 @@ public:
         row->setSpacing(4);
         auto button=[&](QString label,QString key){
             auto b=new QPushButton(label,this);
+            widgets.insert(key,b);
             row->addWidget(b);
             b->setVisible(prefs.value(key,true).toBool());
             return b;
         };
         auto start=button("◆   NYX","start");
         start->setObjectName("brand");
-        connect(start,&QPushButton::clicked,this,[this,start]{
-            QMenu m;
-            m.addAction("Приложения",[]{launch(L"shell:AppsFolder");});
-            m.addAction("Проводник",[]{launch(L"explorer.exe");});
-            m.addAction("Терминал",[]{launch(L"wt.exe");});
-            m.addAction("Параметры Windows",[]{launch(L"ms-settings:");});
-            m.addSeparator();
-            m.addAction("Закрыть NYX",qApp,&QCoreApplication::quit);
-            m.exec(start->mapToGlobal(QPoint(0,start->height())));
-        });
+        connect(start,&QPushButton::clicked,this,[this,start]{launcher(start);});
         tasks=button("▤   Окна","tasks");
         connect(tasks,&QPushButton::clicked,this,[this]{
             QMenu menu;
@@ -151,6 +283,7 @@ public:
             calendar.show();
         });
         auto edit=button("⋮","edit");
+        arrange(prefs.value("order").toStringList());
         connect(edit,&QPushButton::clicked,this,[this]{settings(QCursor::pos());});
         setContextMenuPolicy(Qt::CustomContextMenu);
         connect(this,&QWidget::customContextMenuRequested,this,[this](QPoint p){settings(mapToGlobal(p));});
@@ -164,7 +297,19 @@ public:
         show();
         if (smoke) {
             QTimer::singleShot(250,this,[this]{
-                qApp->exit(isVisible() && !grab().isNull() && !clock->text().isEmpty() ? 0 : 1);
+                QListWidget list;
+                list.addItems({"Terminal","Explorer"});
+                filterApps(&list,"EXPL");
+                bool ok=list.currentRow()==1 && list.item(0)->isHidden();
+                filterApps(&list,"xyz");
+                ok=ok && !list.currentItem();
+                auto reverse=defaults;
+                std::reverse(reverse.begin(),reverse.end());
+                arrange(reverse);
+                ok=ok && layout()->itemAt(0)->widget()==clock;
+                arrange({"invalid"});
+                ok=ok && order==defaults && layout()->count()==7;
+                qApp->exit(ok && isVisible() && !grab().isNull() && !clock->text().isEmpty() ? 0 : 1);
             });
             return;
         }
@@ -184,6 +329,10 @@ int main(int argc,char **argv) {
     app.setStyle("Fusion");
     app.setStyleSheet(R"(
         QWidget {font: 10pt "Segoe UI"; color:#eeeaf6; background:#212128;}
+        QListWidget,QLineEdit {border:1px solid #49424f; border-radius:6px; padding:6px; background:#19191f;}
+        QListWidget::item {padding:8px; border-radius:4px;}
+        QListWidget::item:selected {background:#493967;}
+        QListWidget::item:hover {background:#373044;}
         QWidget#panel {background:#19191f;}
         QPushButton {border:none; border-radius:5px; background:transparent; padding:4px 10px;}
         QPushButton#brand {color:#c6a5ff; font-weight:bold;}
