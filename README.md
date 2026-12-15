@@ -1,8 +1,35 @@
-# NYX
+# NYX · Blackwall
+
+Рабочее окружение для Windows 11 x64 в духе KDE Plasma. В репозитории два независимых приложения. Для панели достаточно скачать **только Blackwall**.
+
+## Панель 0.3
+
+1. В [Blackwall CI](https://github.com/Aetton/nyx/actions/workflows/blackwall.yml) открой успешный запуск и скачай NYX-Blackwall-x64 из Artifacts.
+2. Распакуй весь архив. Запусти nyx-panel.exe без повышения прав. Оставь DLL и папку platforms рядом с exe.
+3. Проверь верхнюю границу развёрнутого Блокнота на основном мониторе. Панель регистрируется через Win32 AppBar. Проводник и штатная панель задач остаются на месте.
+4. Нажми «Окна» для переключения между окнами, RAM для диспетчера задач, часы для календаря. «Приложения» открывает системную папку AppsFolder. Для команды «Терминал» требуется Windows Terminal.
+5. Нажми ⋮ или ПКМ на пустом участке. Измени высоту, скрой ненужные элементы. Настройки сохраняются в HKCU\\Software\\NYX\\Blackwall. Через «Закрыть NYX» выйди и проверь освобождение области экрана.
+
+Это собственная панель на Qt Widgets, без загрузчика плазмоидов. Список окон строится при открытии меню и может включать окна других виртуальных столов. Автозапуска нет.
+
+### Сборка панели
+
+В Developer PowerShell для VS 2022 с Qt 6.8 MSVC x64 в PATH:
+
+```powershell
+cmake -S shell -B build -A x64
+cmake --build build --config Release
+windeployqt --release build/Release/nyx-panel.exe
+.\build\Release\nyx-panel.exe
+```
+
+Параметр --smoke проверяет создание и отрисовку окна без регистрации AppBar.
+
+## Опциональный тайлер 0.2
 
 Экспериментальный тайловый оконный менеджер для Windows 11 x64 на Rust. Explorer продолжает работать. При запуске NYX не трогает окна, пока ты сам их не добавишь.
 
-## Запуск
+### Запуск тайлера
 
 В [Actions](https://github.com/Aetton/nyx/actions/workflows/windows.yml) открой успешную сборку Windows, скачай nyx-windows-x64 из Artifacts, распакуй и запусти nyx.exe из PowerShell без повышения прав. Для сборки из исходников нужны Rust stable MSVC и Visual Studio Build Tools с C++ и Windows SDK.
 
@@ -12,7 +39,7 @@ cargo build --release
 .\target\release\nyx.exe
 ```
 
-## NYX 0.2
+### Клавиши тайлера
 
 Открой три отдельных окна Блокнота обычного размера. Нажми Ctrl+Alt+T в каждом или включи автоматический захват всех подходящих окон на всех мониторах через Ctrl+Alt+A.
 
