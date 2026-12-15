@@ -1,0 +1,30 @@
+name: Blackwall
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  panel:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cmake -S shell -B build -A x64
+      - run: cmake --build build --config Release
+      - name: Deploy Qt
+        run: |
+          mkdir dist
+          Copy-Item build/Release/nyx-panel.exe dist/
+          windeployqt --release --no-translations dist/nyx-panel.exe
+      - name: Smoke test deployed panel
+        run: |
+          $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot"
+          $p = Start-Process .\dist\nyx-panel.exe -ArgumentList '--smoke' -PassThru
+          if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw "Panel smoke test failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NYX-Blackwall-x64
+          path: dist/
+          if-no-files-found: error

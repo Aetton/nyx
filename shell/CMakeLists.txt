@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.21)
+project(NyxPanel VERSION 0.3.0 LANGUAGES CXX)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+qt_add_executable(nyx-panel WIN32 main.cpp)
+target_compile_features(nyx-panel PRIVATE cxx_std_17)
+target_compile_definitions(nyx-panel PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+target_compile_options(nyx-panel PRIVATE /utf-8)
+target_link_libraries(nyx-panel PRIVATE Qt6::Widgets shell32 user32)
