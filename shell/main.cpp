@@ -1,4 +1,5 @@
-#include <QtWidgets>
+#include "blackwall.h"
+
 #include <windows.h>
 #include <shellapi.h>
 
@@ -95,8 +96,11 @@ class Panel final : public QWidget {
         dlg.setWindowTitle("Blackwall — Редактор панели");
         dlg.resize(390,430);
         auto box=new QVBoxLayout(&dlg);
-        box->addWidget(new QLabel("Порядок слева направо"));
+        box->setContentsMargins(15,13,15,14);
+        box->setSpacing(10);
+        box->addWidget(Blackwall::heading("Виджеты панели"));
         auto hint=new QLabel("Перетащи виджет выше или ниже разделителя, чтобы сменить край панели. Галочка управляет видимостью.");
+        hint->setObjectName("hint");
         hint->setWordWrap(true);
         box->addWidget(hint);
         auto list=new QListWidget;
@@ -104,13 +108,13 @@ class Panel final : public QWidget {
         list->setDefaultDropAction(Qt::MoveAction);
         box->addWidget(list);
         const QMap<QString,QString> labels{{"start","Меню NYX"},{"tasks","Окна"},
-            {"space","↔    Свободное место"},{"memory","Оперативная память"},
+            {"space","Свободное место"},{"memory","Оперативная память"},
             {"sound","Звук"},{"clock","Часы и календарь"}};
         auto populate=[&](QStringList keys,bool reset){
             QSignalBlocker blocker(list);
             list->clear();
             for (const auto &key:keys) {
-                auto item=new QListWidgetItem("⠿    "+labels.value(key),list);
+                auto item=new QListWidgetItem(Blackwall::icon(key),labels.value(key),list);
                 item->setData(Qt::UserRole,key);
                 item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
                 if (key=="space") item->setForeground(QColor("#c6a5ff"));
@@ -136,7 +140,7 @@ class Panel final : public QWidget {
         auto buttons=new QDialogButtonBox;
         auto reset=buttons->addButton("Сбросить",QDialogButtonBox::ResetRole);
         buttons->addButton("Отмена",QDialogButtonBox::RejectRole);
-        buttons->addButton("Сохранить",QDialogButtonBox::AcceptRole);
+        buttons->addButton("Сохранить",QDialogButtonBox::AcceptRole)->setObjectName("save");
         box->addWidget(buttons);
         connect(reset,&QPushButton::clicked,&dlg,[&]{populate(defaults,true);preview();});
         connect(buttons,&QDialogButtonBox::accepted,&dlg,&QDialog::accept);
@@ -167,15 +171,24 @@ class Panel final : public QWidget {
         QDialog dlg(this,Qt::Popup);
         dlg.resize(qMin(width(),430),qMin(510,screen()->availableGeometry().height()));
         auto box=new QVBoxLayout(&dlg);
-        box->addWidget(new QLabel("◆   NYX     /     Приложения"));
+        box->setContentsMargins(15,13,15,14);
+        box->setSpacing(10);
+        box->addWidget(Blackwall::heading("Приложения"));
         auto search=new QLineEdit;
         search->setPlaceholderText("Поиск по меню «Пуск»");
         search->setClearButtonEnabled(true);
         box->addWidget(search);
         auto apps=new QListWidget;
+        apps->setIconSize(QSize(22,22));
+        apps->setUniformItemSizes(true);
+        apps->setTextElideMode(Qt::ElideRight);
+        apps->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        apps->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        QFileIconProvider provider;
         box->addWidget(apps);
         auto add=[&](QString name,QString path){
-            auto item=new QListWidgetItem(name,apps);
+            auto icon=path.endsWith(".lnk",Qt::CaseInsensitive) ? provider.icon(QFileInfo(path)) : Blackwall::icon("tasks");
+            auto item=new QListWidgetItem(icon.isNull()?Blackwall::icon("tasks"):icon,name,apps);
             item->setData(Qt::UserRole,path);
             item->setToolTip(path);
         };
@@ -213,8 +226,8 @@ class Panel final : public QWidget {
 
     void settings(QPoint pos) {
         QMenu menu;
-        menu.addSection("BLACKWALL   /   Панель");
-        auto customize=menu.addAction("Редактировать панель…");
+        menu.addSection("Панель Blackwall");
+        auto customize=menu.addAction(Blackwall::icon("edit"),"Редактировать панель…");
         auto heights = menu.addMenu("Высота");
         for (int h : {34,40,48,56}) {
             auto a = heights->addAction(QString::number(h)+" px");
@@ -243,7 +256,7 @@ class Panel final : public QWidget {
         MEMORYSTATUSEX stats{sizeof(MEMORYSTATUSEX)};
         if (GlobalMemoryStatusEx(&stats))
             memory->setText(QString("RAM   %1%").arg(stats.dwMemoryLoad));
-        clock->setText(QDateTime::currentDateTime().toString("dd.MM   HH:mm:ss"));
+        clock->setText(QDateTime::currentDateTime().toString("dd.MM    HH:mm"));
     }
 
 public:
@@ -254,16 +267,22 @@ public:
         row->setContentsMargins(8,3,8,3);
         row->setSpacing(4);
         auto button=[&](QString label,QString key){
-            auto b=new QPushButton(label,this);
+            auto b=new QPushButton(Blackwall::icon(key),label,this);
+            b->setIconSize(QSize(18,18));
+            const QMap<QString,QString> tips{{"start","Меню приложений"},{"tasks","Открытые окна"},
+                {"memory","Использование памяти · Диспетчер задач"},{"sound","Параметры звука"},
+                {"clock","Календарь"},{"edit","Настроить панель"}};
+            b->setToolTip(tips.value(key));
+            b->setAccessibleName(tips.value(key));
             widgets.insert(key,b);
             row->addWidget(b);
             b->setVisible(prefs.value(key,true).toBool());
             return b;
         };
-        auto start=button("◆   NYX","start");
+        auto start=button("NYX","start");
         start->setObjectName("brand");
         connect(start,&QPushButton::clicked,this,[this,start]{launcher(start);});
-        tasks=button("▤   Окна","tasks");
+        tasks=button("Окна","tasks");
         connect(tasks,&QPushButton::clicked,this,[this]{
             QMenu menu;
             EnumWindows(collect,reinterpret_cast<LPARAM>(&menu));
@@ -272,17 +291,26 @@ public:
         row->addStretch();
         memory=button("RAM","memory");
         connect(memory,&QPushButton::clicked,[]{launch(L"taskmgr.exe");});
-        auto sound=button("Звук","sound");
+        auto sound=button("","sound");
         connect(sound,&QPushButton::clicked,[]{launch(L"ms-settings:sound");});
         clock=button("","clock");
+        clock->setObjectName("time");
+        calendar.setLocale(QLocale(QLocale::Russian));
+        calendar.setFirstDayOfWeek(Qt::Monday);
+        calendar.setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+        calendar.setMinimumSize(330,260);
+        QTextCharFormat weekend;
+        weekend.setForeground(QColor("#cbaaff"));
+        calendar.setWeekdayTextFormat(Qt::Saturday,weekend);
+        calendar.setWeekdayTextFormat(Qt::Sunday,weekend);
         calendar.setWindowFlags(Qt::Popup);
         connect(clock,&QPushButton::clicked,this,[this]{
             calendar.setSelectedDate(QDate::currentDate());
             calendar.adjustSize();
-            calendar.move(mapToGlobal(QPoint(width()-calendar.width()-8,height()+4)));
+            calendar.move(mapToGlobal(QPoint(qBound(0,clock->geometry().center().x()-calendar.width()/2,qMax(0,width()-calendar.width()-8)),height()+4)));
             calendar.show();
         });
-        auto edit=button("⋮","edit");
+        auto edit=button("","edit");
         arrange(prefs.value("order").toStringList());
         connect(edit,&QPushButton::clicked,this,[this]{settings(QCursor::pos());});
         setContextMenuPolicy(Qt::CustomContextMenu);
@@ -300,7 +328,7 @@ public:
                 QListWidget list;
                 list.addItems({"Terminal","Explorer"});
                 filterApps(&list,"EXPL");
-                bool ok=list.currentRow()==1 && list.item(0)->isHidden();
+                bool ok=!Blackwall::icon("start").pixmap(32,32).isNull() && list.currentRow()==1 && list.item(0)->isHidden();
                 filterApps(&list,"xyz");
                 ok=ok && !list.currentItem();
                 auto reverse=defaults;
@@ -326,21 +354,7 @@ public:
 
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
-    app.setStyle("Fusion");
-    app.setStyleSheet(R"(
-        QWidget {font: 10pt "Segoe UI"; color:#eeeaf6; background:#212128;}
-        QListWidget,QLineEdit {border:1px solid #49424f; border-radius:6px; padding:6px; background:#19191f;}
-        QListWidget::item {padding:8px; border-radius:4px;}
-        QListWidget::item:selected {background:#493967;}
-        QListWidget::item:hover {background:#373044;}
-        QWidget#panel {background:#19191f;}
-        QPushButton {border:none; border-radius:5px; background:transparent; padding:4px 10px;}
-        QPushButton#brand {color:#c6a5ff; font-weight:bold;}
-        QPushButton:hover,QMenu::item:selected {background:#493967;}
-        QMenu {padding:6px; border:1px solid #49424f;}
-        QMenu::item {padding:7px 22px;}
-        QCalendarWidget QAbstractItemView {selection-background-color:#7045aa;}
-    )");
+    Blackwall::apply(app);
     bool smoke=app.arguments().contains("--smoke");
     QLockFile lock(QDir::temp().filePath("nyx-blackwall-panel.lock"));
     if (!smoke && !lock.tryLock(0)) return 2;

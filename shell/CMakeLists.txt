@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(NyxPanel VERSION 0.4.0 LANGUAGES CXX)
+project(NyxPanel VERSION 0.5.0 LANGUAGES CXX)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
 qt_add_executable(nyx-panel WIN32 main.cpp)
 target_compile_features(nyx-panel PRIVATE cxx_std_17)
